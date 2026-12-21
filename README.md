@@ -68,8 +68,8 @@ arrancar_visor.bat
 ## Publicar una versión nueva
 
 1. Sube `VERSION` en `visor_telemetria.py` y añade la versión a `CHANGELOG.md` y a `docs/releases/vX.Y.Z.md`.
-2. `git tag vX.Y.Z` y `git push origin vX.Y.Z`.
-3. GitHub Actions ejecuta las pruebas, compila el `.exe` con PyInstaller y publica la release con las notas de `docs/releases/`.
+2. En GitHub: **Releases → Draft a new release**, etiqueta `vX.Y.Z`, título y las notas de `docs/releases/vX.Y.Z.md`. Pulsa **Publish release**.
+3. GitHub Actions ejecuta las pruebas, compila el `.exe` con PyInstaller y lo añade a la release (unos 5 minutos).
 
 ## Estructura del código
 
@@ -84,7 +84,7 @@ arrancar_visor.bat
 | `.github/workflows/pruebas.yml` | GitHub ejecuta las pruebas en Windows en cada `push`. |
 | `docs/` | Manual, notas de cada versión y capturas. |
 | `assets/` | Icono del programa. |
-| `.github/workflows/release.yml` | Al subir una etiqueta `vX.Y.Z`, compila el .exe y publica la release. |
+| `.github/workflows/release.yml` | Al publicar una release, compila el .exe y lo añade. |
 | `simulador.py` | Imita al STM32 (mismo algoritmo que `TelemTimer_Callback`). |
 | `config_telemetria.json` | Tus 5 variables de ejemplo (`data1` … `data5`). |
 | `arrancar_visor.bat` | Instala la primera vez y arranca. |
