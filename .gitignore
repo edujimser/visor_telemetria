@@ -1,0 +1,24 @@
+# Entorno virtual que crea arrancar_visor.bat
+.venv/
+venv/
+
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# Ejecutables generados con PyInstaller
+build/
+dist/
+*.spec
+
+# Datos grabados (pueden ser grandes; súbelos a mano si los quieres)
+telemetria_*.csv
+historico_*.csv
+
+# Sistema / editores
+.vscode/
+.idea/
+Thumbs.db
+desktop.ini
+.DS_Store
