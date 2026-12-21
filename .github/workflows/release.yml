@@ -1,16 +1,14 @@
-# Release: al subir una etiqueta vX.Y.Z, GitHub compila el .exe en Windows
-# y publica la release con los archivos para descargar.
+# Release: al PUBLICAR una release en GitHub (pestaña Releases -> "Draft a new release",
+# etiqueta vX.Y.Z), este flujo compila el .exe en Windows y lo añade a la release.
 #
-#   git tag v1.2.0
-#   git push origin v1.2.0
-#
-# Las notas de la release salen de docs/releases/vX.Y.Z.md
+# También se puede lanzar a mano desde la pestaña Actions: entonces solo deja los
+# archivos como "artefacto" de la ejecución, sin tocar ninguna release.
 name: Release
 
 on:
-  push:
-    tags: ["v*"]
-  workflow_dispatch:          # también se puede lanzar a mano desde la pestaña Actions
+  release:
+    types: [published]
+  workflow_dispatch:
 
 permissions:
   contents: write             # necesario para crear la release
@@ -57,7 +55,7 @@ jobs:
       - name: Empaquetar
         shell: pwsh
         run: |
-          $ver = if ($env:GITHUB_REF_TYPE -eq "tag") { $env:GITHUB_REF_NAME } else { "dev" }
+          $ver = if ("${{ github.event_name }}" -eq "release") { "${{ github.event.release.tag_name }}" } else { "dev" }
           Copy-Item config_telemetria.json, README.md, LICENSE dist-carpeta/VisorTelemetria/
           Compress-Archive -Path dist-carpeta/VisorTelemetria -DestinationPath "VisorTelemetria-$ver-windows.zip"
           Copy-Item dist/VisorTelemetria.exe "VisorTelemetria-$ver.exe"
@@ -71,14 +69,12 @@ jobs:
             VisorTelemetria-*.exe
             VisorTelemetria-*.zip
 
-      - name: Publicar la release
-        if: github.ref_type == 'tag'
+      - name: Añadir los archivos a la release
+        if: github.event_name == 'release'
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          $tag = $env:GITHUB_REF_NAME
-          $notas = "docs/releases/$tag.md"
-          if (-not (Test-Path $notas)) { "Versión $tag" | Out-File -Encoding utf8 $notas }
-          gh release create $tag "VisorTelemetria-$tag.exe" "VisorTelemetria-$tag-windows.zip" `
-            --title "Visor de telemetría $tag" --notes-file $notas
+          $tag = "${{ github.event.release.tag_name }}"
+          gh release upload $tag "VisorTelemetria-$tag.exe" "VisorTelemetria-$tag-windows.zip" `
+            --clobber --repo "${{ github.repository }}"
