@@ -1,0 +1,5 @@
+# Git normaliza los finales de línea. Los .bat DEBEN quedar con CRLF en Windows,
+# si no cmd.exe puede fallar con etiquetas y bloques ( ).
+* text=auto
+*.bat text eol=crlf
+*.png binary

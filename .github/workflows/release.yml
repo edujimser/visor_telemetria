@@ -1,0 +1,84 @@
+# Release: al subir una etiqueta vX.Y.Z, GitHub compila el .exe en Windows
+# y publica la release con los archivos para descargar.
+#
+#   git tag v1.2.0
+#   git push origin v1.2.0
+#
+# Las notas de la release salen de docs/releases/vX.Y.Z.md
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:          # también se puede lanzar a mano desde la pestaña Actions
+
+permissions:
+  contents: write             # necesario para crear la release
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Instalar dependencias
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements-dev.txt pyinstaller
+
+      - name: Pruebas
+        run: python -m pytest -q tests
+
+      # 1) Un solo archivo .exe: lo más cómodo para el usuario (tarda unos segundos en arrancar
+      #    porque se descomprime en una carpeta temporal cada vez).
+      - name: Compilar VisorTelemetria.exe (un solo archivo)
+        run: >
+          pyinstaller --noconfirm --clean --onefile --windowed
+          --name VisorTelemetria
+          --icon assets/icono.ico
+          --add-data "config_telemetria.json;."
+          --add-data "assets/icono.png;assets"
+          visor_telemetria.py
+
+      # 2) Versión en carpeta (.zip): arranca más rápido y trae el JSON de ejemplo al lado para editarlo.
+      - name: Compilar versión en carpeta
+        run: >
+          pyinstaller --noconfirm --onedir --windowed
+          --name VisorTelemetria
+          --distpath dist-carpeta
+          --icon assets/icono.ico
+          --add-data "assets/icono.png;assets"
+          visor_telemetria.py
+
+      - name: Empaquetar
+        shell: pwsh
+        run: |
+          $ver = if ($env:GITHUB_REF_TYPE -eq "tag") { $env:GITHUB_REF_NAME } else { "dev" }
+          Copy-Item config_telemetria.json, README.md, LICENSE dist-carpeta/VisorTelemetria/
+          Compress-Archive -Path dist-carpeta/VisorTelemetria -DestinationPath "VisorTelemetria-$ver-windows.zip"
+          Copy-Item dist/VisorTelemetria.exe "VisorTelemetria-$ver.exe"
+          Get-ChildItem *.exe, *.zip | Format-Table Name, Length
+
+      - name: Guardar como artefacto (para lanzamientos manuales)
+        uses: actions/upload-artifact@v4
+        with:
+          name: VisorTelemetria-windows
+          path: |
+            VisorTelemetria-*.exe
+            VisorTelemetria-*.zip
+
+      - name: Publicar la release
+        if: github.ref_type == 'tag'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $tag = $env:GITHUB_REF_NAME
+          $notas = "docs/releases/$tag.md"
+          if (-not (Test-Path $notas)) { "Versión $tag" | Out-File -Encoding utf8 $notas }
+          gh release create $tag "VisorTelemetria-$tag.exe" "VisorTelemetria-$tag-windows.zip" `
+            --title "Visor de telemetría $tag" --notes-file $notas
