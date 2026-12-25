@@ -16,6 +16,11 @@ FORMATOS = [
     Protocolo(sync=b"\xAA\x55", longitud="u16"),                    # [AA 55][N u16]
     Protocolo(sync=b"\x7E", longitud="u8", incluye_cabecera=True),  # N cuenta la cabecera
     Protocolo(sync=b"\xA5", longitud="ninguna"),                    # sync sin tamaño
+    Protocolo(contador=True, crc16=True),                           # [A5][N][SEQ][CRC]
+    Protocolo(contador=True),                                       # solo contador
+    Protocolo(crc16=True),                                          # solo CRC
+    Protocolo(sync=b"\xAA\x55", longitud="u16", incluye_cabecera=True,
+              contador=True, crc16=True),
     Protocolo(cabecera=False),                                      # solo pares
 ]
 

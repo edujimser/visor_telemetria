@@ -30,6 +30,7 @@ mensajes de texto `[GEN] ...` y analiza cada variable.
 | **Histórico** | Registro de **cuándo cambia** cada variable (con umbral) y de las alarmas; exportable a CSV. |
 | **Grabar y reproducir** | Graba en CSV (listo para Excel en español) y reproduce la sesión después con todas las pestañas. |
 | **Formato configurable** | Con o sin cabecera, sync de 1 o más bytes, campo de tamaño u8/u16 o sin él. |
+| **Integridad** | Opcional: CRC-16 y número de trama para descartar tramas dañadas y contar las perdidas. |
 
 <table>
 <tr><td><img src="docs/img/estabilidad.png" alt="Estabilidad"></td><td><img src="docs/img/historico.png" alt="Histórico"></td></tr>
@@ -44,6 +45,10 @@ mensajes de texto `[GEN] ...` y analiza cada variable.
 [0xA5][N][ID][valor][ID][valor]...
  sync  N = bytes de datos       valor en little-endian, tamaño según el tipo
 ```
+
+Con `"contador": true` y `"crc16": true` (ya puestos en `config_telemetria_crc16.json`) la cabecera lleva además
+contador de trama y CRC de 16 bits:
+`[0xA5][N][SEQ][CRC bajo][CRC alto][ID][valor]...` (detalles en el [Manual](docs/MANUAL.md)).
 
 Solo viajan las variables cuyo periodo ha vencido. Los tipos y los IDs se describen en `config_telemetria.json`:
 
@@ -87,6 +92,7 @@ arrancar_visor.bat
 | `.github/workflows/release.yml` | Al publicar una release, compila el .exe y lo añade. |
 | `simulador.py` | Imita al STM32 (mismo algoritmo que `TelemTimer_Callback`). |
 | `config_telemetria.json` | Tus 5 variables de ejemplo (`data1` … `data5`). |
+| `config_telemetria_crc16.json` | Las mismas variables con la cabecera de 5 bytes (contador y CRC-16). |
 | `arrancar_visor.bat` | Instala la primera vez y arranca. |
 | `requirements.txt` | Dependencias de Python. `requirements-dev.txt` añade `pytest`. |
 
