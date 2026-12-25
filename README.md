@@ -1,5 +1,7 @@
 # Visor de telemetría STM32
 
+**Español** | [English](README.en.md)
+
 <img src="assets/icono.png" width="72" align="right" alt="icono">
 
 Programa de PC (Windows) para ver en directo la telemetría binaria que manda un microcontrolador por el puerto serie
