@@ -11,7 +11,8 @@ from protocolo import (Decodificador, Protocolo, cargar_config, codificar_trama,
                        guardar_config)
 
 CONFIG = os.path.join(os.path.dirname(__file__), "..", "config_telemetria.json")
-NUEVO = Protocolo(secuencia_crc=True)
+CONFIG_CRC = os.path.join(os.path.dirname(__file__), "..", "config_telemetria_crc16.json")
+NUEVO = Protocolo(contador=True, crc16=True)
 
 
 @pytest.fixture
@@ -46,6 +47,11 @@ def test_cuenta_perdidas_y_da_la_vuelta(cfg):
     assert d.perdidas == 2 + 249 + 2
 
 
+def test_la_trama_trae_contador_y_tamano(cfg):
+    (trama,), _ = Decodificador(cfg).alimentar(_trama(cfg, 42))
+    assert (trama.seq, trama.n) == (42, 5)
+
+
 def test_la_primera_trama_no_cuenta_como_perdida(cfg):
     d = Decodificador(cfg)
     d.alimentar(_trama(cfg, 100))
@@ -73,17 +79,18 @@ def test_valor_danado_cuenta_como_crc_mal(cfg):
 
 
 def test_opcion_en_el_json(cfg, tmp_path):
-    assert cargar_config(CONFIG).proto.secuencia_crc is False
+    assert cargar_config(CONFIG).proto == Protocolo()
+    assert cargar_config(CONFIG_CRC).proto == NUEVO
     ruta = tmp_path / "c.json"
     guardar_config(cfg, str(ruta))
     assert cargar_config(str(ruta)).proto == NUEVO
 
     d = json.loads(ruta.read_text(encoding="utf-8"))
-    del d["protocolo"]["secuencia_crc"]               # JSON de la v1.1.0
+    del d["protocolo"]["contador"], d["protocolo"]["crc16"]    # JSON de la v1.1.0
     ruta.write_text(json.dumps(d), encoding="utf-8")
     assert cargar_config(str(ruta)).proto == Protocolo()
 
-    d["protocolo"].update(secuencia_crc=True, longitud="ninguna")
+    d["protocolo"].update(crc16=True, longitud="ninguna")
     ruta.write_text(json.dumps(d), encoding="utf-8")
     with pytest.raises(ValueError):
         cargar_config(str(ruta))

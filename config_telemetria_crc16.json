@@ -1,0 +1,28 @@
+{
+  "serie": {
+    "puerto": "COM4",
+    "baudios": 1500000,
+    "bytesize": 8,
+    "paridad": "N",
+    "stopbits": 1
+  },
+  "protocolo": {
+    "cabecera": true,
+    "sync": "A5",
+    "longitud": "u8",
+    "longitud_incluye_cabecera": false,
+    "contador": true,
+    "crc16": true
+  },
+  "visualizacion": {
+    "ventana_s": 30,
+    "max_muestras": 200000
+  },
+  "variables": [
+    { "id": 0, "nombre": "data1", "tipo": "T_U16",  "escala": 1.0, "offset": 0, "unidad": "",  "periodo_ms": 1000, "decimales": 0, "umbral": 0, "alarma_min": 1050, "alarma_max": 1400, "histeresis": 10 },
+    { "id": 1, "nombre": "data2", "tipo": "T_F32",  "escala": 1.0, "offset": 0, "unidad": "",  "periodo_ms": 500,  "decimales": 4, "umbral": 0.1 },
+    { "id": 2, "nombre": "data3", "tipo": "T_I8",   "escala": 1.0, "offset": 0, "unidad": "",  "periodo_ms": 2000, "decimales": 0, "umbral": 0 },
+    { "id": 3, "nombre": "data4", "tipo": "T_BOOL",                              "periodo_ms": 100 },
+    { "id": 4, "nombre": "data5", "tipo": "T_CHAR",                              "periodo_ms": 1000 }
+  ]
+}

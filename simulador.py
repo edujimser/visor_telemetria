@@ -4,8 +4,8 @@ simulador.py - Fuente de datos falsa que imita al STM32.
 Genera exactamente el mismo flujo de bytes que TelemTimer_Callback:
 un "timer" de 100 ms que mete en la trama solo las variables vencidas,
 más alguna línea "[GEN] ..." y algún byte basura para probar que el
-decodificador se resincroniza. Con "secuencia_crc" activado, también pierde
-y daña alguna trama a propósito para ver moverse los contadores. Sirve para probar el visor sin la placa.
+decodificador se resincroniza. Con "contador" pierde alguna trama a
+propósito, y con "crc16" daña alguna, para ver moverse los indicadores. Sirve para probar el visor sin la placa.
 """
 
 import math
@@ -82,11 +82,10 @@ class Simulador:
             if pares:
                 trama = bytearray(codificar_trama(pares, self.cfg.proto, seq))
                 seq += 1
-                if self.cfg.proto.tam_seq_crc:
-                    if seq % 100 == 0:
-                        trama.clear()          # trama perdida: SEQ ha subido, pero no llega
-                    elif seq % 130 == 0:
-                        trama[-1] ^= 0x01      # un bit dañado en el último valor
+                if self.cfg.proto.tam_seq and seq % 100 == 0:
+                    trama.clear()              # trama perdida: SEQ ha subido, pero no llega
+                elif self.cfg.proto.tam_crc and seq % 130 == 0:
+                    trama[-1] ^= 0x01          # un bit dañado en el último valor
                 salida += trama
             disparo += 1
             if disparo % 50 == 0:

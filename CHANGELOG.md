@@ -1,12 +1,13 @@
 # Registro de cambios
 
-## [Sin publicar]
+## [1.2.0] - 2026-12-25
 
 ### Añadido
-- **Número de trama y CRC-16** opcionales en la cabecera (`"secuencia_crc": true` o casilla en el panel *Protocolo*):
+- **Contador de trama y CRC-16** opcionales en la cabecera (`"contador"` y `"crc16"`, o sus casillas en el panel *Protocolo*):
   `[A5][N][SEQ][CRC bajo][CRC alto][ID][valor]...`. Las tramas dañadas se descartan y se cuentan las perdidas.
   Sin la opción, el visor sigue leyendo la trama antigua.
-- Indicadores **CRC mal**, **Tramas perdidas** y **Último salto**.
+- Indicadores **Contador**, **Tamaño trama**, **CRC-16**, **Tramas perdidas** y **Último salto**.
+- Archivo de configuración `config_telemetria_crc16.json`, listo para la cabecera de 5 bytes.
 
 ## [1.1.0] - 2026-12-21
 

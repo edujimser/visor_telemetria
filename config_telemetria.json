@@ -11,7 +11,8 @@
     "sync": "A5",
     "longitud": "u8",
     "longitud_incluye_cabecera": false,
-    "secuencia_crc": false
+    "contador": false,
+    "crc16": false
   },
   "visualizacion": {
     "ventana_s": 30,
