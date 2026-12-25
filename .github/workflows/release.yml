@@ -39,6 +39,7 @@ jobs:
           --name VisorTelemetria
           --icon assets/icono.ico
           --add-data "config_telemetria.json;."
+          --add-data "config_telemetria_crc16.json;."
           --add-data "assets/icono.png;assets"
           visor_telemetria.py
 
@@ -56,7 +57,7 @@ jobs:
         shell: pwsh
         run: |
           $ver = if ("${{ github.event_name }}" -eq "release") { "${{ github.event.release.tag_name }}" } else { "dev" }
-          Copy-Item config_telemetria.json, README.md, LICENSE dist-carpeta/VisorTelemetria/
+          Copy-Item config_telemetria.json, config_telemetria_crc16.json, README.md, LICENSE dist-carpeta/VisorTelemetria/
           Compress-Archive -Path dist-carpeta/VisorTelemetria -DestinationPath "VisorTelemetria-$ver-windows.zip"
           Copy-Item dist/VisorTelemetria.exe "VisorTelemetria-$ver.exe"
           Get-ChildItem *.exe, *.zip | Format-Table Name, Length

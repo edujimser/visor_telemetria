@@ -42,7 +42,8 @@ El simulador genera los mismos bytes que el firmware, con algún `[GEN] ...` y a
 ```json
 {
   "serie":   { "puerto": "COM4", "baudios": 1500000, "bytesize": 8, "paridad": "N", "stopbits": 1 },
-  "protocolo": { "cabecera": true, "sync": "A5", "longitud": "u8", "longitud_incluye_cabecera": false },
+  "protocolo": { "cabecera": true, "sync": "A5", "longitud": "u8", "longitud_incluye_cabecera": false,
+                 "contador": false, "crc16": false },
   "visualizacion": { "ventana_s": 30, "max_muestras": 200000 },
   "variables": [
     { "id": 0, "nombre": "data1", "tipo": "T_U16", "escala": 1.0, "offset": 0, "unidad": "", "periodo_ms": 1000,
@@ -72,6 +73,19 @@ También se cambia en el panel **Protocolo** de la ventana; se aplica al conecta
 | `sync` | `"A5"`, `"AA 55"`… | Byte(s) fijos de inicio, en hex. Pueden ser varios. |
 | `longitud` | `"u8"`, `"u16"`, `"ninguna"` | Campo N detrás del sync: 1 byte, 2 bytes little-endian o sin campo. |
 | `longitud_incluye_cabecera` | `true` / `false` | `true` si N cuenta también el sync y el propio N (no es tu caso). |
+| `contador` | `true` / `false` | `true` si detrás de N va el contador de trama (`SEQ`, 1 byte). |
+| `crc16` | `true` / `false` | `true` si la cabecera termina con un CRC de 16 bits (2 bytes, primero el bajo). |
+
+`contador` y `crc16` necesitan campo de tamaño. Si faltan en el JSON valen `false` (trama antigua).
+
+El repositorio trae dos configuraciones, con las mismas variables de ejemplo:
+
+| Archivo | Trama |
+|---|---|
+| `config_telemetria.json` | `[A5][N][ID][valor]…` |
+| `config_telemetria_crc16.json` | `[A5][N][SEQ][CRC bajo][CRC alto][ID][valor]…` |
+
+Para usar la segunda, pulsa "Abrir configuración…" y elígela. El visor la recuerda la próxima vez.
 
 Los tres modos y cómo sabe dónde acaba cada trama:
 
@@ -89,7 +103,7 @@ Si no coinciden, el contador **Tramas mal** sube sin parar.
 
 ## 3. Cómo decodifica (el porqué)
 
-La trama es `[0xA5][N][ID][valor][ID][valor]...` y **no lleva CRC**. Entonces, ¿cómo sabe el PC
+La trama básica es `[0xA5][N][ID][valor][ID][valor]...`, sin CRC. ¿Cómo sabe el PC
 si un `0xA5` es el inicio de una trama o es un byte de un valor (por ejemplo, parte de un `float`)?
 
 Comprueba que la trama **encaja** con la configuración:
@@ -105,9 +119,38 @@ resincroniza solo, por ejemplo cuando te conectas a mitad de una trama. Unas poc
 El texto ASCII (`[GEN] ...`) nunca contiene `0xA5`, así que todo lo que queda fuera de una trama se junta
 hasta el `\n` y sale en la pestaña **Consola**.
 
-> Mejora para el futuro: si añades un CRC-8 al final de la trama, el PC podría descartar con seguridad
-> las tramas corruptas por ruido en la línea. Ahora mismo una trama con un bit cambiado en un *valor*
-> (no en un ID) se acepta como buena.
+### Contador de trama y CRC (`contador` y `crc16`)
+
+La comprobación anterior tiene un punto débil: si el ruido cambia un bit de un *valor* (no de un ID), la trama
+sigue encajando y se acepta como buena. Con `"contador": true` y `"crc16": true` la cabecera pasa a tener 5 bytes:
+
+```
+[0xA5][N][SEQ][CRC bajo][CRC alto][ID][valor]...
+```
+
+- **N** sigue contando solo los datos `[ID][valor]`.
+- **SEQ** sube 1 en cada trama y pasa de 255 a 0. Si llega la 7 y luego la 9, falta la 8.
+- **CRC** es CRC-16/CCITT-FALSE (polinomio 0x1021, inicial 0xFFFF; `"123456789"` da `0x29B1`). Se calcula desde N
+  hasta el último dato, **con los dos bytes del CRC a 0**. El sync no entra.
+
+¿Por qué a 0? El CRC está dentro de la zona que él mismo protege, y al calcularlo todavía no se conoce.
+El micro y el PC tienen que poner ahí el mismo valor provisional para obtener el mismo resultado.
+
+El panel **Indicadores** muestra:
+
+| Indicador | Qué cuenta |
+|---|---|
+| **Contador** | SEQ de la última trama buena. |
+| **Tamaño trama** | Bytes totales de la última trama buena y, entre paréntesis, su N. |
+| **CRC-16** | Si la trama lleva CRC y cuántas han llegado mal: tramas que encajaban con la configuración pero tenían algún byte dañado. Se descartan enteras. Si **todas** salen mal, el micro y el PC no calculan el CRC igual. |
+| **Tramas perdidas** | Las que faltan según los saltos de SEQ, y su porcentaje. Incluye las dañadas y las que el micro numeró pero no pudo enviar. |
+| **Último salto** | SEQ de la última trama buena → SEQ de la siguiente que llegó. |
+
+Dos límites: un reinicio de la placa también hace saltar SEQ (normalmente a 0) y se cuenta como pérdida, y si se pierden
+256 tramas seguidas SEQ da la vuelta completa y el salto no se ve.
+
+Con `contador`, el simulador pierde alguna trama a propósito, y con `crc16` daña alguna. En la Consola, "Mostrar cada
+trama decodificada" enseña también el SEQ y el N de cada una.
 
 El **tiempo** de cada muestra es el del PC al recibirla, porque la trama no lleva marca de tiempo del micro.
 Tiene un error de unos pocos milisegundos (USB + Windows): se ve en la columna **Jitter ms**.
