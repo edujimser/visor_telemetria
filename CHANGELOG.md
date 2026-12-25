@@ -1,5 +1,13 @@
 # Registro de cambios
 
+## [Sin publicar]
+
+### Añadido
+- **Número de trama y CRC-16** opcionales en la cabecera (`"secuencia_crc": true` o casilla en el panel *Protocolo*):
+  `[A5][N][SEQ][CRC bajo][CRC alto][ID][valor]...`. Las tramas dañadas se descartan y se cuentan las perdidas.
+  Sin la opción, el visor sigue leyendo la trama antigua.
+- Indicadores **CRC mal**, **Tramas perdidas** y **Último salto**.
+
 ## [1.1.0] - 2026-12-21
 
 ### Añadido

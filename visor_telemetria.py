@@ -316,6 +316,16 @@ class Visor(QtWidgets.QMainWindow):
                                 "Unos pocos al conectar es normal (te enganchas a mitad de trama).\n"
                                 "Si suben sin parar: baudios mal o la config no coincide con el firmware.")
         f.addRow("Tramas OK", self.lbl_ok); f.addRow("Tramas mal", self.lbl_mal)
+        self.lbl_crc = QtWidgets.QLabel("—"); self.lbl_perd = QtWidgets.QLabel("—")
+        self.lbl_salto = QtWidgets.QLabel("—")
+        self.lbl_crc.setToolTip("Tramas con buen aspecto pero con algún byte dañado: se descartan enteras.")
+        self.lbl_perd.setToolTip("Tramas que faltan según los saltos del número de trama (SEQ).\n"
+                                 "Incluye las dañadas y las que el micro preparó pero no pudo enviar.\n"
+                                 "Un reinicio de la placa también provoca un salto.")
+        self.lbl_salto.setToolTip("SEQ de la última trama buena → SEQ de la siguiente que llegó.\n"
+                                  "Si salta a 0, lo más probable es que se haya reiniciado la placa.")
+        f.addRow("CRC mal", self.lbl_crc); f.addRow("Tramas perdidas", self.lbl_perd)
+        f.addRow("Último salto", self.lbl_salto)
         f.addRow("Tramas/s", self.lbl_tps); f.addRow("Bytes RX", self.lbl_bytes)
         f.addRow("Líneas texto", self.lbl_txt)
         self.lbl_alarmas = QtWidgets.QLabel("0 activas")
@@ -337,10 +347,13 @@ class Visor(QtWidgets.QMainWindow):
         f.addRow("Tamaño", self.cb_long)
         self.chk_incl = QtWidgets.QCheckBox("N cuenta también la cabecera")
         f.addRow(self.chk_incl)
+        self.chk_seq = QtWidgets.QCheckBox("Número de trama y CRC")
+        self.chk_seq.setToolTip("Márcalo si detrás de N van [SEQ][CRC bajo][CRC alto] (cabecera de 5 bytes con sync A5)")
+        f.addRow(self.chk_seq)
         self.lbl_formato = QtWidgets.QLabel(""); self.lbl_formato.setWordWrap(True)
         self.lbl_formato.setStyleSheet("font-family:Consolas,monospace; color:#1565C0;")
         f.addRow(self.lbl_formato)
-        for w in (self.chk_cab, self.chk_incl):
+        for w in (self.chk_cab, self.chk_incl, self.chk_seq):
             w.toggled.connect(self._proto_cambiado)
         self.le_sync.textChanged.connect(self._proto_cambiado)
         self.cb_long.currentIndexChanged.connect(self._proto_cambiado)
@@ -769,28 +782,32 @@ class Visor(QtWidgets.QMainWindow):
 
     # ----------------------------------------------------------- protocolo
     def _proto_a_ui(self, p):
-        for w in (self.chk_cab, self.le_sync, self.cb_long, self.chk_incl):
+        for w in (self.chk_cab, self.le_sync, self.cb_long, self.chk_incl, self.chk_seq):
             w.blockSignals(True)
         self.chk_cab.setChecked(p.cabecera)
         self.le_sync.setText(sync_a_texto(p.sync))
         self.cb_long.setCurrentIndex(max(0, self.cb_long.findData(p.longitud)))
         self.chk_incl.setChecked(p.incluye_cabecera)
-        for w in (self.chk_cab, self.le_sync, self.cb_long, self.chk_incl):
+        self.chk_seq.setChecked(p.secuencia_crc)
+        for w in (self.chk_cab, self.le_sync, self.cb_long, self.chk_incl, self.chk_seq):
             w.blockSignals(False)
         self._proto_cambiado()
 
     def _proto_desde_ui(self):
+        con_tam = self.chk_cab.isChecked() and self.cb_long.currentData() != "ninguna"
         p = Protocolo(cabecera=self.chk_cab.isChecked(),
                       sync=sync_desde_texto(self.le_sync.text()) if self.chk_cab.isChecked() else b"",
                       longitud=self.cb_long.currentData(),
-                      incluye_cabecera=self.chk_incl.isChecked())
+                      incluye_cabecera=self.chk_incl.isChecked(),
+                      secuencia_crc=con_tam and self.chk_seq.isChecked())
         validar_protocolo(p)
         return p
 
     def _proto_cambiado(self, *_):
         cab = self.chk_cab.isChecked()
         self.le_sync.setEnabled(cab); self.cb_long.setEnabled(cab)
-        self.chk_incl.setEnabled(cab and self.cb_long.currentData() != "ninguna")
+        con_tam = cab and self.cb_long.currentData() != "ninguna"
+        self.chk_incl.setEnabled(con_tam); self.chk_seq.setEnabled(con_tam)
         try:
             p = self._proto_desde_ui()
             txt = p.describir()
@@ -1048,6 +1065,17 @@ class Visor(QtWidgets.QMainWindow):
         self.lbl_ok.setText(str(d.tramas_ok)); self.lbl_mal.setText(str(d.tramas_mal))
         self.lbl_bytes.setText(f"{d.bytes_rx / 1024:.1f} kB"); self.lbl_txt.setText(str(d.lineas_txt))
         self.lbl_mal.setStyleSheet("color:#E57373;" if d.tramas_mal > 10 else "")
+        if d.tsc:
+            self.lbl_crc.setText(str(d.crc_mal))
+            total = d.tramas_ok + d.perdidas
+            pct = 100 * d.perdidas / total if total else 0.0
+            self.lbl_perd.setText(f"{d.perdidas} ({pct:.2f} %)")
+            self.lbl_salto.setText("{} → {}".format(*d.ultimo_salto) if d.ultimo_salto else "ninguno")
+        else:                                     # la trama no lleva SEQ ni CRC: no se puede saber
+            for lbl in (self.lbl_crc, self.lbl_perd, self.lbl_salto):
+                lbl.setText("—")
+        self.lbl_crc.setStyleSheet("color:#E57373;" if d.crc_mal else "")
+        self.lbl_perd.setStyleSheet("color:#E57373;" if d.perdidas else "")
 
     def _actualizar_tabla(self, desde):
         for fila, v in enumerate(self.cfg.variables):

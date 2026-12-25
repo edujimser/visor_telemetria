@@ -10,7 +10,8 @@
     "cabecera": true,
     "sync": "A5",
     "longitud": "u8",
-    "longitud_incluye_cabecera": false
+    "longitud_incluye_cabecera": false,
+    "secuencia_crc": false
   },
   "visualizacion": {
     "ventana_s": 30,

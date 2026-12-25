@@ -6,6 +6,11 @@ Formato de trama por defecto (TelemUart.c):
     [0xA5][N][ID][valor][ID][valor]...
      sync  N = nº de bytes de datos (solo los pares [ID][valor])
 
+Con "secuencia_crc" activado, la cabecera pasa a tener 5 bytes:
+
+    [0xA5][N][SEQ][CRC bajo][CRC alto][ID][valor]...
+     SEQ = número de trama (0..255 y vuelve a 0); CRC = ver crc_trama()
+
 El formato es configurable (bloque "protocolo" del JSON o panel Protocolo):
   - Con cabecera: sync de 1 o más bytes fijos (A5, AA 55...) y, opcionalmente,
     un campo de tamaño de 1 o 2 bytes (little-endian) que puede contar solo
@@ -21,6 +26,7 @@ El formato es configurable (bloque "protocolo" del JSON o panel Protocolo):
 Este módulo NO depende de Qt: se puede probar solo (ver pruebas al final).
 """
 
+import binascii
 import json
 import struct
 from dataclasses import dataclass, field
@@ -106,19 +112,25 @@ class Protocolo:
       B) sync sin tamaño [A5][ID][valor]...      los pares acaban al llegar un byte
                                                  que no es un ID (o el siguiente sync)
       C) sin cabecera    [ID][valor][ID][valor]...
+    El modo A admite además número de trama y CRC detrás de N (secuencia_crc).
     """
     cabecera: bool = True
     sync: bytes = b"\xA5"
     longitud: str = "u8"              # "u8", "u16" (little-endian) o "ninguna"
     incluye_cabecera: bool = False    # True si N cuenta también los bytes de la cabecera
+    secuencia_crc: bool = False       # True: [SEQ][CRC bajo][CRC alto] detrás de N
 
     @property
     def tam_long(self) -> int:
         return {"u8": 1, "u16": 2}.get(self.longitud, 0) if self.cabecera else 0
 
     @property
+    def tam_seq_crc(self) -> int:
+        return 3 if self.secuencia_crc and self.tam_long else 0    # SEQ (1) + CRC (2)
+
+    @property
     def tam_cabecera(self) -> int:
-        return (len(self.sync) + self.tam_long) if self.cabecera else 0
+        return (len(self.sync) + self.tam_long + self.tam_seq_crc) if self.cabecera else 0
 
     def describir(self) -> str:
         if not self.cabecera:
@@ -127,7 +139,17 @@ class Protocolo:
         if self.tam_long:
             n = "N u8" if self.tam_long == 1 else "N u16 LE"
             partes += f"[{n}{' incl. cabecera' if self.incluye_cabecera else ''}]"
+        if self.tam_seq_crc:
+            partes += "[SEQ][CRC u16 LE]"
         return partes + "[ID][valor]…"
+
+
+def crc_trama(tam: bytes, seq: int, datos: bytes) -> int:
+    """
+    CRC-16/CCITT-FALSE (polinomio 0x1021, inicial 0xFFFF) desde N hasta el último
+    dato, con los dos bytes del propio CRC puestos a 0. El sync no entra.
+    """
+    return binascii.crc_hqx(tam + bytes([seq, 0, 0]) + datos, 0xFFFF)
 
 
 def sync_desde_texto(txt) -> bytes:
@@ -175,6 +197,8 @@ def validar_protocolo(p: Protocolo):
         raise ValueError("protocolo.longitud debe ser \"u8\", \"u16\" o \"ninguna\"")
     if p.cabecera and not p.sync:
         raise ValueError("Con cabecera hace falta al menos un byte de sync")
+    if p.secuencia_crc and not p.tam_long:
+        raise ValueError("protocolo.secuencia_crc necesita cabecera y campo de tamaño (\"u8\" o \"u16\")")
 
 
 def cargar_config(ruta: str) -> Config:
@@ -189,6 +213,7 @@ def cargar_config(ruta: str) -> Config:
         sync=sync_desde_texto(pr.get("sync", "A5")),
         longitud=str(pr.get("longitud", "u8")).lower(),
         incluye_cabecera=bool(pr.get("longitud_incluye_cabecera", False)),
+        secuencia_crc=bool(pr.get("secuencia_crc", False)),
     )
     validar_protocolo(proto)
     cfg = Config(
@@ -240,7 +265,8 @@ def guardar_config(cfg: Config, ruta: str):
                   "paridad": cfg.paridad, "stopbits": cfg.stopbits},
         "protocolo": {"cabecera": cfg.proto.cabecera, "sync": sync_a_texto(cfg.proto.sync),
                       "longitud": cfg.proto.longitud,
-                      "longitud_incluye_cabecera": cfg.proto.incluye_cabecera},
+                      "longitud_incluye_cabecera": cfg.proto.incluye_cabecera,
+                      "secuencia_crc": cfg.proto.secuencia_crc},
         "visualizacion": {"ventana_s": cfg.ventana_s, "max_muestras": cfg.max_muestras},
         "variables": [
             {"id": v.id, "nombre": v.nombre, "tipo": v.tipo, "escala": v.escala,
@@ -262,11 +288,12 @@ class Decodificador:
     Se le dan bytes tal como llegan del puerto (en trozos de cualquier tamaño)
     y devuelve las muestras y las líneas de texto completas.
 
-    Idea clave: como no hay CRC, una trama solo se acepta si su contenido
-    "encaja" exactamente con la configuración:
+    Idea clave: una trama solo se acepta si su contenido "encaja"
+    exactamente con la configuración:
       - todos los ID existen,
       - ningún ID se repite en la misma trama,
-      - (con campo de tamaño) la suma de (1 + tamaño) de cada par da exactamente N.
+      - (con campo de tamaño) la suma de (1 + tamaño) de cada par da exactamente N,
+      - (con secuencia_crc) el CRC calculado aquí coincide con el recibido.
     Si no encaja, ese sync era basura: se descarta UN byte y se vuelve a
     buscar el siguiente sync (resincronización).
     """
@@ -278,6 +305,7 @@ class Decodificador:
         p = cfg.proto
         self.sync = p.sync if p.cabecera else b""
         self.tl = p.tam_long                                 # bytes del campo tamaño (0, 1, 2)
+        self.tsc = p.tam_seq_crc                             # bytes de SEQ + CRC (0 o 3)
         self.ajuste_n = p.tam_cabecera if p.incluye_cabecera else 0
         # Límites de N: el firmware nunca manda menos de un par ni más que todos a la vez.
         # Rechazar N imposibles AL MOMENTO evita quedarse esperando 255 bytes por un
@@ -294,6 +322,20 @@ class Decodificador:
         self.bytes_rx = 0
         self.lineas_txt = 0
         self.bytes_basura = 0
+        self.crc_mal = 0                   # encajaban con la configuración, pero con el CRC mal
+        self.perdidas = 0                  # tramas que faltan según los saltos de SEQ
+        self.ultimo_seq = None
+        self.ultimo_salto = None           # (SEQ anterior, SEQ recibido)
+
+    def _anotar_seq(self, seq):
+        """Cuenta las tramas que faltan entre la última válida y esta."""
+        if self.ultimo_seq is not None:
+            # & 0xFF: la resta da la vuelta igual que el contador del micro (255 -> 0)
+            faltan = (seq - self.ultimo_seq - 1) & 0xFF
+            if faltan:
+                self.perdidas += faltan
+                self.ultimo_salto = (self.ultimo_seq, seq)
+        self.ultimo_seq = seq
 
     def _parsear_datos(self, datos: bytes):
         """Devuelve [(Variable, bytes_valor), ...] o None si no encaja."""
@@ -354,7 +396,7 @@ class Decodificador:
                     if L - i < ls + tl:
                         break
                     n = int.from_bytes(b[i + ls: i + ls + tl], "little") - self.ajuste_n
-                    ini = i + ls + tl
+                    ini = i + ls + tl + self.tsc
                     if not self.n_min <= n <= self.n_max or (L > ini and b[ini] not in self.vars):
                         self.tramas_mal += 1                 # N imposible o primer ID desconocido
                         i += 1
@@ -366,6 +408,15 @@ class Decodificador:
                         self.tramas_mal += 1                 # no encaja -> basura, resincronizar
                         i += 1
                         continue
+                    if self.tsc:
+                        seq = b[ini - 3]
+                        crc_rx = int.from_bytes(b[ini - 2: ini], "little")
+                        if crc_trama(bytes(b[i + ls: i + ls + tl]), seq, bytes(b[ini: ini + n])) != crc_rx:
+                            # Se descarta 1 byte y no toda la trama: el byte dañado podría ser N
+                            self.crc_mal += 1
+                            i += 1
+                            continue
+                        self._anotar_seq(seq)
                     self._descartar_texto()
                     tramas.append(pares)
                     self.tramas_ok += 1
@@ -428,8 +479,11 @@ class Decodificador:
 # ---------------------------------------------------------------------------
 # Codificador: genera tramas igual que TelemTimer_Callback (lo usan el simulador y las pruebas)
 # ---------------------------------------------------------------------------
-def codificar_trama(pares, proto: Protocolo = None) -> bytes:
-    """pares = [(Variable, valor_bruto), ...] -> bytes de la trama con el formato de proto."""
+def codificar_trama(pares, proto: Protocolo = None, seq: int = 0) -> bytes:
+    """
+    pares = [(Variable, valor_bruto), ...] -> bytes de la trama con el formato de proto.
+    seq = número de trama; solo se usa con secuencia_crc y se queda en su byte bajo.
+    """
     proto = proto or Protocolo()
     datos = bytearray()
     for var, bruto in pares:
@@ -444,5 +498,10 @@ def codificar_trama(pares, proto: Protocolo = None) -> bytes:
         n = len(datos) + (proto.tam_cabecera if proto.incluye_cabecera else 0)
         if n >= 1 << (8 * proto.tam_long):
             raise ValueError("N no cabe en el campo de tamaño")
-        out += n.to_bytes(proto.tam_long, "little")
+        tam = n.to_bytes(proto.tam_long, "little")
+        out += tam
+        if proto.tam_seq_crc:
+            seq &= 0xFF
+            out.append(seq)
+            out += crc_trama(tam, seq, bytes(datos)).to_bytes(2, "little")
     return bytes(out + datos)
